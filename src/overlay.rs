@@ -23,7 +23,10 @@ const LOUPE_SPAN: f32 = 17.0; // image pixels shown across the magnifier
 
 pub fn run(handoff_path: &Path) -> i32 {
     let (handoff, frame) = match capture::take_handoff(handoff_path) {
-        Ok(x) => x,
+        Ok(x) => {
+            capture::trace("overlay: hand-off read");
+            x
+        }
         Err(e) => {
             eprintln!("NFShot: {e}");
             return 1;
@@ -85,6 +88,7 @@ struct Overlay {
     scale: Scale,
     hwnd: isize,
     placed_frames: u32,
+    ui_calls: u32,
 
     tool: Tool,
     color: usize,
@@ -116,6 +120,7 @@ impl Overlay {
             scale,
             hwnd: 0,
             placed_frames: 0,
+            ui_calls: 0,
             tool: Tool::Select,
             color: 0,
             size: 1,
@@ -152,11 +157,15 @@ impl Overlay {
                 return;
             }
         }
-        if self.placed_frames > 60 {
+        // Frame 1 is painted while the window is still off-screen, so when it moves onto
+        // the monitor the frozen screenshot is already there (no black flash).
+        if self.ui_calls < 2 || self.placed_frames > 60 {
             return;
         }
         self.placed_frames += 1;
-        let (x, y, w, h) = (self.h.monitor_x, self.h.monitor_y, self.h.width as i32, self.h.height as i32);
+        let (l, t, r, b) = self.h.pad;
+        let (x, y) = (self.h.monitor_x - l, self.h.monitor_y - t);
+        let (w, h) = (self.h.width as i32 + l + r, self.h.height as i32 + t + b);
         let hwnd = self.hwnd as windows_sys::Win32::Foundation::HWND;
         // SAFETY: our own window handle; plain Win32 positioning calls.
         unsafe {
@@ -167,6 +176,7 @@ impl Overlay {
             }
             if self.placed_frames == 1 {
                 SetForegroundWindow(hwnd);
+                capture::trace("overlay: shown on the monitor");
             }
         }
     }
@@ -269,6 +279,7 @@ impl eframe::App for Overlay {
 
     fn ui(&mut self, root: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
+        self.ui_calls += 1;
         if self.smoke.is_none() {
             self.place_window(frame);
         }
@@ -279,9 +290,16 @@ impl eframe::App for Overlay {
             self.smoke_step(&ctx);
         }
         let screen = ctx.content_rect();
-        let f = self.frame.width() as f32 / screen.width().max(1.0); // image px per point
-        let to_img = |p: Pos2| Pt { x: ((p.x - screen.min.x) * f).round(), y: ((p.y - screen.min.y) * f).round() };
-        let to_scr = |p: Pt| Pos2::new(screen.min.x + p.x / f, screen.min.y + p.y / f);
+        // The window is the monitor plus a 1 px pad on one edge; the monitor (and the
+        // frozen frame) starts `pad` pixels in. One image pixel = one physical pixel.
+        let f = ctx.pixels_per_point(); // image px per point
+        let origin = screen.min + Vec2::new(self.h.pad.0 as f32 / f, self.h.pad.1 as f32 / f);
+        let frame_rect = Rect::from_min_size(origin, Vec2::new(self.frame.width() as f32 / f, self.frame.height() as f32 / f));
+        let to_img = |p: Pos2| Pt { x: ((p.x - origin.x) * f).round(), y: ((p.y - origin.y) * f).round() };
+        let to_scr = |p: Pt| Pos2::new(origin.x + p.x / f, origin.y + p.y / f);
+        if self.ui_calls == 1 {
+            capture::trace("overlay: first frame");
+        }
         let scr_rect = |r: WRect| Rect::from_min_size(to_scr(Pt { x: r.x as f32, y: r.y as f32 }), Vec2::new(r.w as f32 / f, r.h as f32 / f));
 
         // ---------- keyboard ----------
@@ -394,7 +412,8 @@ impl eframe::App for Overlay {
 
         // ---------- painting ----------
         let painter = ctx.layer_painter(LayerId::background());
-        painter.image(self.tex.id(), screen, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        painter.rect_filled(screen, 0.0, Color32::BLACK);
+        painter.image(self.tex.id(), frame_rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
         for item in &self.items {
             draw_ann(&painter, &item.ann, item.tex.as_ref(), self.scale, f, &to_scr, &scr_rect);
         }
