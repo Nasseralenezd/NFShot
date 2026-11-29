@@ -1,16 +1,15 @@
 <div align="center">
 
-<img src="src-tauri/icons/128x128@2x.png" alt="NFShot logo" width="120" />
+<img src="assets/logo-256.png" alt="NFShot logo" width="120" />
 
 # NFShot
 
 **A fast, lightweight screenshot app for Windows: capture, annotate, and find every shot by day.**
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-3B82F6)
-![Built with Rust](https://img.shields.io/badge/built%20with-Rust-B7410E?logo=rust&logoColor=white)
-![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
-![Idle RAM](https://img.shields.io/badge/idle%20RAM-~4%20MB-22C55E)
-![Installer](https://img.shields.io/badge/installer-2.4%20MB-3B82F6)
+![100% Rust](https://img.shields.io/badge/100%25-Rust-B7410E?logo=rust&logoColor=white)
+![Idle RAM](https://img.shields.io/badge/idle%20RAM-~1.5%20MB-22C55E)
+![Installer](https://img.shields.io/badge/installer-2.3%20MB-3B82F6)
 
 [Features](#features) · [Download](#download) · [Shortcuts](#keyboard-shortcuts) · [Performance](#performance) · [Build from source](#build-from-source)
 
@@ -42,10 +41,10 @@ Six colors, three sizes, and unlimited undo/redo. **Blur** and **Pixelate** hide
 ### 🗂️ A dashboard that stays organized
 - Screenshots are grouped **by day** (Today, Yesterday, Friday 27 Nov…) in a clean 3-column grid.
 - Each month gets its own folder. Older months move to **History**, one click away.
-- Full-screen preview with arrow-key navigation, plus **Copy**, **Show in folder**, and **Open**.
+- Full-size preview with arrow-key navigation, plus **Copy**, **Show in folder**, and **Open**.
 
 ### ⚙️ Settings
-- **Custom shortcuts:** click **Change** and press any key combo.
+- **Custom shortcuts:** click **Change** and press any key combo, including `PrtSc`.
 - **Start with Windows:** NFShot waits quietly in the tray.
 - **Capture sound:** a short camera-shutter click.
 - **Copy to clipboard:** every new shot is ready to paste.
@@ -56,9 +55,10 @@ Six colors, three sizes, and unlimited undo/redo. **Blur** and **Pixelate** hide
 
 Get the latest installer from the [**Releases**](../../releases) page and run `NFShot_x.y.z_x64-setup.exe`.
 
-> NFShot isn't code-signed yet, so Windows SmartScreen may warn you. Click **More info → Run anyway**.
+- Installs for your user only (no admin prompt) into `%LOCALAPPDATA%\NFShot`, and updates an older version in place.
+- NFShot isn't code-signed yet, so Windows SmartScreen may warn you. Click **More info → Run anyway**.
 
-**Requirements:** Windows 10 or 11 (64-bit). WebView2 is built into Windows 11 and installed automatically on Windows 10 if missing.
+**Requirements:** Windows 10 or 11 (64-bit).
 
 ---
 
@@ -70,7 +70,7 @@ Get the latest installer from the [**Releases**](../../releases) page and run `N
 | Region | `Ctrl` + `Shift` + `2` |
 | Active window | `Ctrl` + `Shift` + `3` |
 
-Change them any time in **Settings**. All captures are also in the tray menu.
+Change them any time in **Settings**. Every capture is also in the tray menu.
 
 **On the region screen:**
 
@@ -86,22 +86,30 @@ Change them any time in **Settings**. All captures are also in the tray menu.
 
 ## Performance
 
-NFShot spends almost all of its time waiting in the tray, so that's where it's built to be light. The capture engine, shortcuts, and tray are native Rust. The dashboard's interface only loads while it's open, and closing it frees that memory.
+NFShot is written entirely in Rust, with no browser engine and no web UI. It's split so the part that's always running stays tiny:
 
-Measured on Windows 11 with each app's **whole process tree** (the app plus every helper process it starts), using *private working set*, the same figure as Task Manager's **Memory** column:
+| Process | When it runs | What it does |
+|---|---|---|
+| `nfshot.exe` | Always (tray) | Tray icon, global shortcuts, full-screen and window captures |
+| `nfshot.exe --dashboard` | While the dashboard is open | The dashboard window. Exits when you close it |
+| `nfshot.exe --overlay` | While you pick a region | The region screen and toolbar. Exits right after saving |
+
+Graphics drivers stay loaded in a process once a window has used them, so the windows run as their own short-lived processes. When you close one, every byte it used goes back to Windows.
+
+Measured on Windows 11 with each app's **whole process tree** (the app plus any helper processes), using *private working set*, the same figure as Task Manager's **Memory** column:
 
 | App, idle in the tray | Processes | RAM |
 |---|:-:|--:|
-| **NFShot** | **1** | **4.1 MB** |
+| **NFShot 0.2** | **1** | **1.5 MB** |
+| NFShot 0.2, after two 4K captures | 1 | 1.9 MB |
+| NFShot 0.1 (Tauri + WebView2) | 1 | 4.1 MB |
 | ShareX | 1 | 75.8 MB |
 
-With the dashboard open, the dashboard view (Microsoft Edge WebView2) adds its own processes. We measured **98.9 MB** in total with the dashboard loaded (6.2 MB for NFShot itself plus six WebView2 helpers). Closing the dashboard returns NFShot to tray-only mode.
-
-> **How to check it yourself:** Task Manager's NFShot row shows only `nfshot.exe`. WebView2 helpers appear separately as *Microsoft Edge WebView2* while the dashboard is open.
+`nfshot.exe` is a single 6.1 MB file, and the installer is 2.3 MB.
 
 ---
 
-## Where your screenshots go
+## Where your files go
 
 ```
 Documents\NFShot\
@@ -111,40 +119,53 @@ Documents\NFShot\
 └── 12-2026\        ← created by the first screenshot of December
 ```
 
-PNG files are named by date and time, so they sort correctly anywhere. Settings live in `%APPDATA%\com.nfshot.app\settings.json`.
+- **Screenshots:** PNG files named by date and time, so they sort correctly anywhere.
+- **Settings:** `%APPDATA%\com.nfshot.app\settings.json`
+- **Thumbnails:** `%LOCALAPPDATA%\com.nfshot.app\thumbs`
+
+Uninstalling removes the app and its thumbnails. Your screenshots and settings are kept.
 
 ---
 
 ## Build from source
 
-**You need:** [Rust](https://rustup.rs), [Node.js](https://nodejs.org), and the Visual Studio C++ Build Tools.
+**You need:** [Rust](https://rustup.rs) and the Visual Studio C++ Build Tools. Building the installer also needs [NSIS](https://nsis.sourceforge.io).
 
 ```powershell
 git clone https://github.com/Nasseralenezd/NFShot.git
 cd NFShot
-npm install
-npm run dev      # run in development
-npm run build    # installer → src-tauri\target\release\bundle\nsis\
+cargo run --release          # run NFShot
+cargo test                   # unit tests
+.\build-installer.ps1        # nfshot.exe + installer → dist\
 ```
 
-### Tech stack
-| Part | Built with |
+### Tech stack (~3,600 lines of Rust)
+| Part | Crate |
 |---|---|
-| Capture, shortcuts, tray, window detection, file storage, sound | **Rust** (~1,400 lines) |
-| App framework | **Tauri 2** |
-| Dashboard and region/annotation overlay | **HTML, CSS, JavaScript** (~1,100 lines) in WebView2 |
+| Dashboard and region windows | [`egui`](https://github.com/emilk/egui) / `eframe` (OpenGL) |
+| Tray icon and global shortcuts | `tray-icon`, `global-hotkey` |
+| Screen capture | `xcap`, plus Win32 window detection |
+| Drawing onto screenshots | `tiny-skia` (shapes), `ab_glyph` (text), `image` (blur, pixelate, PNG/JPEG) |
+| Start with Windows | `auto-launch` |
 
 ### Project layout
 ```
-ui/                    dashboard and region overlay (HTML / CSS / JS)
-src-tauri/src/
-├── lib.rs             app setup, tray, commands
-├── capture.rs         full screen, window, and region capture
-├── detect.rs          finds windows and panels for click-to-capture
-├── hotkeys.rs         global shortcuts
-├── storage.rs         month folders, listing, thumbnails
-├── settings.rs        settings.json
-└── sound.rs           shutter sound (generated in code, no audio file)
+src/
+├── main.rs        one exe, three roles (background / --dashboard / --overlay)
+├── daemon.rs      background process: tray, shortcuts, captures, starts the windows
+├── dashboard.rs   dashboard window: day grid, History, preview, Settings
+├── overlay.rs     region window: hover detect, magnifier, toolbar
+├── bake.rs        annotations and drawing them into the saved PNG
+├── capture.rs     screen and window capture, save, clipboard, sound
+├── detect.rs      finds windows and panels for click-to-capture
+├── hotkeys.rs     global shortcuts
+├── ipc.rs         messages between the dashboard and the background process
+├── storage.rs     month folders, listing, thumbnails
+├── settings.rs    settings.json
+├── sound.rs       shutter sound (generated in code, no audio file)
+├── paths.rs       app folders
+└── ui.rs          fonts, colors, icons
+installer/nfshot.nsi   Windows installer
 ```
 
 ---

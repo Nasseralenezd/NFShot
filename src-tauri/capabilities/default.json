@@ -1,7 +1,0 @@
-{
-  "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "description": "Permissions for the dashboard and the region overlay",
-  "windows": ["main", "overlay"],
-  "permissions": ["core:default"]
-}

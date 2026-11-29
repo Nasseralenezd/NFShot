@@ -9,7 +9,7 @@ use image::RgbaImage;
 
 const FILE_PREFIX: &str = "NFShot_";
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, PartialEq, Debug)]
 pub struct MonthInfo {
     pub folder: String,
     pub year: i32,
@@ -17,7 +17,7 @@ pub struct MonthInfo {
     pub count: usize,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, PartialEq, Debug)]
 pub struct MonthsResponse {
     /// Folder name for the current month, e.g. "11-2026" (may not exist yet).
     pub current: String,
@@ -26,7 +26,7 @@ pub struct MonthsResponse {
     pub months: Vec<MonthInfo>,
 }
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, PartialEq, Debug)]
 pub struct ShotInfo {
     pub path: String,
     /// Small cached JPEG for the dashboard grid (None if it couldn't be made).
@@ -200,19 +200,6 @@ fn shot_info(path: &Path) -> Option<ShotInfo> {
         time: dt.format("%H:%M").to_string(),
         ts: dt.timestamp_millis(),
     })
-}
-
-/// Only allow file operations on images inside the NFShot folder.
-pub fn ensure_inside_root(path: &str) -> Result<PathBuf, String> {
-    let root = root()?;
-    let p = PathBuf::from(path);
-    let canon = p.canonicalize().map_err(|_| "File not found".to_string())?;
-    let root_canon = root.canonicalize().map_err(|_| "NFShot folder not found".to_string())?;
-    if canon.starts_with(&root_canon) {
-        Ok(p)
-    } else {
-        Err("That file isn't in the NFShot folder".into())
-    }
 }
 
 #[cfg(test)]

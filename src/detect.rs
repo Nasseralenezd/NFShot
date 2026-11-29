@@ -5,7 +5,7 @@
 
 use std::ffi::c_void;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
@@ -18,7 +18,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const MAX_CHILDREN: usize = 400;
 const MIN_SIZE: i32 = 12;
 
-#[derive(Serialize, Clone, Copy, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 pub struct Rect {
     pub x: i32,
     pub y: i32,
@@ -26,7 +26,7 @@ pub struct Rect {
     pub h: i32,
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct DetectedWindow {
     pub title: String,
     pub rect: Rect,
