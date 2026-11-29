@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>NFShot region</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; cursor: crosshair; user-select: none; -webkit-user-select: none; font-family: "Segoe UI", system-ui, sans-serif; }
+    #frame, #ink, #live { position: absolute; inset: 0; width: 100vw; height: 100vh; display: block; pointer-events: none; }
+    /* The highlighted window / dragged area stays clear; everything else is dimmed. */
+    #sel { position: absolute; display: none; box-shadow: 0 0 0 99999px rgba(0, 0, 0, 0.45); outline: 2px solid #3b82f6; outline-offset: -2px; pointer-events: none; }
+    #sel.drag { outline-style: dashed; outline-color: #fff; }
+    #label { position: absolute; display: none; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: #fff; background: #3b82f6; padding: 3px 8px; border-radius: 5px; pointer-events: none; white-space: nowrap; }
+    #label .dim { opacity: 0.8; margin-left: 6px; }
+    #loupe { position: absolute; display: none; width: 132px; pointer-events: none; border-radius: 8px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.6); background: #000; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); }
+    #loupe canvas { display: block; width: 132px; height: 132px; }
+    #loupe div { font: 11px "Cascadia Mono", Consolas, monospace; color: #fff; text-align: center; padding: 3px 0; background: rgba(20, 20, 20, 0.95); }
+
+    /* Toolbar: floating at the top centre. */
+    #toolbar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 5px; background: rgba(22, 22, 22, 0.94); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5); cursor: default; transition: opacity .12s; }
+    #toolbar.away { opacity: 0; pointer-events: none; }
+    #toolbar button { width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: #e5e5e5; cursor: pointer; padding: 0; }
+    #toolbar button:hover { background: rgba(255, 255, 255, 0.1); }
+    #toolbar button.active { background: #3b82f6; color: #fff; }
+    #toolbar button.ok { color: #4ade80; }
+    #toolbar button.no { color: #f87171; }
+    #toolbar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    #toolbar .sep { width: 1px; height: 22px; background: rgba(255, 255, 255, 0.14); margin: 0 4px; }
+    #toolbar .swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.25); margin: 0 2px; }
+    #toolbar .swatch.active { border-color: #fff; box-shadow: 0 0 0 2px #3b82f6; background-clip: padding-box; }
+    #toolbar #size span { display: block; border-radius: 50%; background: currentColor; }
+    #hint { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); font-size: 12px; color: #fff; background: rgba(0, 0, 0, 0.66); padding: 5px 12px; border-radius: 7px; pointer-events: none; white-space: nowrap; transition: opacity .12s; }
+    #hint b { font-weight: 600; }
+    #hint.away { opacity: 0; }
+    #textbox { position: absolute; display: none; min-width: 40px; padding: 0; margin: 0; border: 1px dashed rgba(255, 255, 255, 0.7); background: rgba(0, 0, 0, 0.25); outline: none; font-family: "Segoe UI", system-ui, sans-serif; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <img id="frame" alt="" crossorigin="anonymous" />
+  <canvas id="ink"></canvas>
+  <canvas id="live"></canvas>
+  <div id="sel"></div>
+  <div id="label"></div>
+  <div id="loupe"><canvas id="zoom"></canvas><div id="coords"></div></div>
+
+  <div id="toolbar" role="toolbar" aria-label="Region tools">
+    <button data-tool="select" title="Select area: click a window or drag" aria-label="Select area"><svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/></svg></button>
+    <span class="sep"></span>
+    <button data-tool="rect" title="Rectangle" aria-label="Rectangle"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1.5"/></svg></button>
+    <button data-tool="ellipse" title="Ellipse" aria-label="Ellipse"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8.5" ry="6.5"/></svg></button>
+    <button data-tool="arrow" title="Arrow" aria-label="Arrow"><svg viewBox="0 0 24 24"><path d="M5 19L19 5M10 5h9v9"/></svg></button>
+    <button data-tool="line" title="Line" aria-label="Line"><svg viewBox="0 0 24 24"><path d="M5 19L19 5"/></svg></button>
+    <button data-tool="pen" title="Pen" aria-label="Pen"><svg viewBox="0 0 24 24"><path d="M4 20l4-1L19 8l-3-3L5 16z"/></svg></button>
+    <button data-tool="text" title="Text" aria-label="Text"><svg viewBox="0 0 24 24"><path d="M5 7V4h14v3M12 4v16M9 20h6"/></svg></button>
+    <button data-tool="highlight" title="Highlighter" aria-label="Highlighter"><svg viewBox="0 0 24 24"><path d="M15 4l5 5-8 8H7v-5zM4 21h16"/></svg></button>
+    <button data-tool="step" title="Step number" aria-label="Step number"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10.5 9l2-1.2V16"/></svg></button>
+    <button data-tool="blur" title="Blur" aria-label="Blur"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" stroke-dasharray="2.2 2.6"/><circle cx="12" cy="12" r="3.5"/></svg></button>
+    <button data-tool="pixelate" title="Pixelate" aria-label="Pixelate"><svg viewBox="0 0 24 24"><path d="M4 4h5v5H4zM15 4h5v5h-5zM9.5 9.5h5v5h-5zM4 15h5v5H4zM15 15h5v5h-5z"/></svg></button>
+    <span class="sep"></span>
+    <button class="swatch" data-color="#ef4444" title="Red" aria-label="Red"></button>
+    <button class="swatch" data-color="#facc15" title="Yellow" aria-label="Yellow"></button>
+    <button class="swatch" data-color="#22c55e" title="Green" aria-label="Green"></button>
+    <button class="swatch" data-color="#3b82f6" title="Blue" aria-label="Blue"></button>
+    <button class="swatch" data-color="#ffffff" title="White" aria-label="White"></button>
+    <button class="swatch" data-color="#111111" title="Black" aria-label="Black"></button>
+    <button id="size" title="Size: medium" aria-label="Size"><span></span></button>
+    <span class="sep"></span>
+    <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+    <button id="redo" title="Redo (Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+    <span class="sep"></span>
+    <button id="full" class="ok" title="Save full screen (Enter)" aria-label="Save full screen"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button>
+    <button id="close" class="no" title="Cancel (Esc)" aria-label="Cancel"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div id="hint"></div>
+  <input id="textbox" type="text" spellcheck="false" autocomplete="off" />
+  <script src="overlay.js"></script>
+</body>
+</html>
