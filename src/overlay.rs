@@ -29,29 +29,34 @@ pub fn run(handoff_path: &Path) -> i32 {
             return 1;
         }
     };
-    if let Some(mode) = capture::selftest_mode() {
+    // "smoke" runs the real window code with a hidden window; other modes save
+    // without any window at all.
+    let smoke = capture::selftest_mode().as_deref() == Some("smoke");
+    if let Some(mode) = capture::selftest_mode().filter(|_| !smoke) {
         return selftest(&mode, &handoff, &frame);
     }
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("NFShot region")
-            .with_decorations(false)
-            .with_always_on_top()
-            .with_taskbar(false)
-            .with_resizable(false)
-            // Placed exactly on the monitor with SetWindowPos on the first frame.
-            .with_position([-32000.0, -32000.0])
-            .with_inner_size([320.0, 200.0])
-            .with_icon(ui::window_icon()),
-        run_and_return: false,
-        ..Default::default()
-    };
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("NFShot region")
+        .with_decorations(false)
+        .with_always_on_top()
+        .with_taskbar(false)
+        .with_resizable(false)
+        // Placed exactly on the monitor with SetWindowPos on the first frame.
+        .with_position([-32000.0, -32000.0])
+        .with_inner_size([320.0, 200.0])
+        .with_icon(ui::window_icon());
+    if smoke {
+        viewport = viewport.with_visible(false).with_active(false);
+    }
+    let options = eframe::NativeOptions { viewport, run_and_return: false, ..Default::default() };
     let result = eframe::run_native(
         "NFShot region",
         options,
         Box::new(move |cc| {
             ui::setup(&cc.egui_ctx);
-            Ok(Box::new(Overlay::new(&cc.egui_ctx, handoff, frame)))
+            let mut o = Overlay::new(&cc.egui_ctx, handoff, frame);
+            o.smoke = smoke.then_some(0);
+            Ok(Box::new(o))
         }),
     );
     if let Err(e) = result {
@@ -91,6 +96,9 @@ struct Overlay {
     dragging: bool,
     text: Option<TextBox>,
     done: bool,
+    started: std::time::Instant,
+    /// Smoke test: frame counter (None in normal use).
+    smoke: Option<u32>,
 }
 
 impl Overlay {
@@ -118,6 +126,8 @@ impl Overlay {
             dragging: false,
             text: None,
             done: false,
+            started: std::time::Instant::now(),
+            smoke: None,
         }
     }
 
@@ -126,14 +136,19 @@ impl Overlay {
     }
 
     /// Keeps the window exactly over the monitor (a DPI change can resize it).
-    fn place_window(&mut self) {
+    fn place_window(&mut self, frame: &eframe::Frame) {
         use windows_sys::Win32::Foundation::RECT;
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             GetWindowRect, SetForegroundWindow, SetWindowPos, HWND_TOPMOST, SWP_SHOWWINDOW,
         };
         if self.hwnd == 0 {
-            self.hwnd = own_window();
+            self.hwnd = own_window(frame);
             if self.hwnd == 0 {
+                // Never leave an invisible overlay holding the background process "busy".
+                if self.started.elapsed() > std::time::Duration::from_secs(3) {
+                    eprintln!("NFShot: the region window couldn't be shown");
+                    std::process::exit(3);
+                }
                 return;
             }
         }
@@ -229,25 +244,14 @@ impl Overlay {
     }
 }
 
-/// The overlay process owns exactly one top-level window.
-fn own_window() -> isize {
-    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
-    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId};
-    unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
-        let out = &mut *(lp as *mut isize);
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, &mut pid);
-        if pid == GetCurrentProcessId() {
-            *out = hwnd as isize;
-            return 0;
-        }
-        1
+/// Our window's HWND, straight from eframe (enumerating the process's windows could
+/// pick a hidden IME helper window instead).
+fn own_window(frame: &eframe::Frame) -> isize {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match frame.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+        _ => 0,
     }
-    let mut found: isize = 0;
-    // SAFETY: the callback only writes into `found`.
-    unsafe { EnumWindows(Some(each), &mut found as *mut isize as LPARAM) };
-    found
 }
 
 fn c32(c: [u8; 3]) -> Color32 {
@@ -263,11 +267,16 @@ impl eframe::App for Overlay {
         [0.0, 0.0, 0.0, 1.0]
     }
 
-    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
-        self.place_window();
+        if self.smoke.is_none() {
+            self.place_window(frame);
+        }
         if self.done {
             return;
+        }
+        if self.smoke.is_some() {
+            self.smoke_step(&ctx);
         }
         let screen = ctx.content_rect();
         let f = self.frame.width() as f32 / screen.width().max(1.0); // image px per point
@@ -524,6 +533,58 @@ impl eframe::App for Overlay {
 }
 
 impl Overlay {
+    /// Smoke test (hidden window): exercises the real drawing, text box, toolbar and
+    /// save code over a few frames, with a magenta marker at a known spot.
+    fn smoke_step(&mut self, ctx: &egui::Context) {
+        let n = self.smoke.unwrap_or(0);
+        self.smoke = Some(n + 1);
+        ctx.request_repaint();
+        let (w, h) = (self.frame.width(), self.frame.height());
+        let mid = IRect { x: w / 4, y: h / 4, w: w / 2, h: h / 2 };
+        let at = |dx: f32, dy: f32| Pt { x: mid.x as f32 + dx, y: mid.y as f32 + dy };
+        match n {
+            5 => {
+                let mut marker = Ann::new(Tool::Rect, at(40.0, 40.0), [255, 0, 255], 1);
+                marker.b = at(120.0, 120.0);
+                marker.solid = true;
+                self.push(ctx, marker);
+                for (i, tool) in Tool::DRAWING.into_iter().enumerate() {
+                    if tool == Tool::Text {
+                        continue; // goes through the real text box below
+                    }
+                    self.color = i % COLORS.len();
+                    self.size = i % 3;
+                    let a0 = at(160.0 + (i % 5) as f32 * 150.0, 160.0 + (i / 5) as f32 * 200.0);
+                    let mut a = Ann::new(tool, a0, COLORS[self.color].1, self.size);
+                    a.b = Pt { x: a0.x + 120.0, y: a0.y + 90.0 };
+                    a.points = vec![a0, Pt { x: a0.x + 60.0, y: a0.y + 80.0 }, a.b];
+                    a.n = self.next_step();
+                    self.push(ctx, a);
+                }
+            }
+            8 => {
+                self.tool = Tool::Text;
+                self.text = Some(TextBox { at: at(160.0, 600.0), text: "Smoke test".into(), focused: false });
+            }
+            12 => self.commit_text(ctx),
+            14 => {
+                // Undo/redo round trip, then back to Select.
+                if let Some(i) = self.items.pop() {
+                    self.redo.push(i);
+                }
+                if let Some(i) = self.redo.pop() {
+                    self.items.push(i);
+                }
+                self.tool = Tool::Select;
+            }
+            18 => {
+                eprintln!("SMOKE overlay: {} frames, {} annotations, saving", n, self.items.len());
+                self.save(ctx, mid);
+            }
+            _ => {}
+        }
+    }
+
     fn toolbar(&mut self, ctx: &egui::Context) {
         let mut save_full = false;
         let mut cancel = false;

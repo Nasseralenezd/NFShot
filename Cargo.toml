@@ -7,6 +7,7 @@ edition = "2021"
 [dependencies]
 # UI (only loaded by the short-lived --dashboard / --overlay processes)
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
+raw-window-handle = "0.6" # the overlay's own HWND, from eframe
 # Background process
 tray-icon = "0.27"
 global-hotkey = "0.10"

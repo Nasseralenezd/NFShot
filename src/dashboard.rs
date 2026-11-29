@@ -24,21 +24,25 @@ const MONTHS: [&str; 12] = [
 ];
 
 pub fn run() -> i32 {
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("NFShot")
-            .with_inner_size([1100.0, 720.0])
-            .with_min_inner_size([760.0, 480.0])
-            .with_icon(ui::window_icon()),
-        run_and_return: false,
-        ..Default::default()
-    };
+    // Smoke test (NFSHOT_SMOKE=dashboard): the real dashboard in a hidden window.
+    let smoke = std::env::var("NFSHOT_SMOKE").as_deref() == Ok("dashboard");
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("NFShot")
+        .with_inner_size([1100.0, 720.0])
+        .with_min_inner_size([760.0, 480.0])
+        .with_icon(ui::window_icon());
+    if smoke {
+        viewport = viewport.with_visible(false).with_active(false);
+    }
+    let options = eframe::NativeOptions { viewport, run_and_return: false, ..Default::default() };
     let result = eframe::run_native(
         "NFShot",
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             ui::setup(&cc.egui_ctx);
-            Ok(Box::new(Dashboard::new(&cc.egui_ctx)))
+            let mut d = Dashboard::new(&cc.egui_ctx);
+            d.smoke = smoke.then(|| (Instant::now(), 0));
+            Ok(Box::new(d))
         }),
     );
     if let Err(e) = result {
@@ -139,6 +143,8 @@ struct Dashboard {
     recording: Option<Recording>,
 
     toast: Option<(String, bool, Instant)>,
+    /// Smoke test: start time and frame count (None in normal use).
+    smoke: Option<(Instant, u32)>,
 }
 
 impl Dashboard {
@@ -168,6 +174,39 @@ impl Dashboard {
             start_with_windows,
             recording: None,
             toast: None,
+            smoke: None,
+        }
+    }
+
+    /// Smoke test steps: This month (thumbnails load) -> Settings -> preview -> report.
+    fn smoke_step(&mut self, ctx: &egui::Context) {
+        let Some((start, frames)) = self.smoke.as_mut() else { return };
+        *frames += 1;
+        let (t, n) = (start.elapsed().as_secs_f32(), *frames);
+        ctx.request_repaint();
+        // Stages by time: 0-3 s This month, 3-5 s Settings, 5-6 s This month, 6-9 s preview.
+        let stage = match t {
+            t if t < 3.0 => 0,
+            t if t < 5.0 => 1,
+            t if t < 6.0 => 2,
+            t if t < 9.0 => 3,
+            _ => 4,
+        };
+        if stage == 1 && self.view != View::Settings {
+            self.view = View::Settings;
+        } else if stage == 2 && self.view == View::Settings {
+            self.show_month(self.current_folder());
+        } else if stage == 3 && self.preview.is_none() && !self.shots.is_empty() && self.full.is_none() {
+            self.open_preview(0);
+        } else if stage == 4 {
+            let thumbs = self.thumbs.values().filter(|t| matches!(t, Thumb::Ready(_))).count();
+            let full = matches!(&self.full, Some((_, Some(_))));
+            eprintln!(
+                "SMOKE dashboard: {n} frames, {} shots, {thumbs} thumbnails loaded, preview loaded: {full}, months: {}",
+                self.shots.len(),
+                self.months.as_ref().map(|m| m.months.len()).unwrap_or(0)
+            );
+            std::process::exit(0);
         }
     }
 
@@ -285,6 +324,7 @@ impl eframe::App for Dashboard {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
         self.poll(&ctx);
+        self.smoke_step(&ctx);
         if let Some(rec) = &self.recording {
             let action = rec.action;
             self.record_keys(&ctx, action);

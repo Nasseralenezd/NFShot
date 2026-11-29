@@ -200,7 +200,22 @@ fn open_dashboard() {
 }
 
 fn start_capture(action: Action, delay: Duration) {
-    if RECORDING.load(Ordering::SeqCst) || BUSY.swap(true, Ordering::SeqCst) {
+    // "Recording a shortcut" only makes sense while the dashboard runs; if it closed
+    // or crashed without saying so, don't keep ignoring shortcuts.
+    if RECORDING.load(Ordering::SeqCst) {
+        let dashboard_alive = STATE.with(|s| {
+            s.borrow_mut()
+                .as_mut()
+                .and_then(|st| st.dashboard.as_mut())
+                .map(|c| matches!(c.try_wait(), Ok(None)))
+                .unwrap_or(false)
+        });
+        if dashboard_alive {
+            return;
+        }
+        RECORDING.store(false, Ordering::SeqCst);
+    }
+    if BUSY.swap(true, Ordering::SeqCst) {
         return;
     }
     std::thread::spawn(move || {

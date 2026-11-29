@@ -58,7 +58,7 @@ Get the latest installer from the [**Releases**](../../releases) page and run `N
 - Installs for your user only (no admin prompt) into `%LOCALAPPDATA%\NFShot`, and updates an older version in place.
 - NFShot isn't code-signed yet, so Windows SmartScreen may warn you. Click **More info → Run anyway**.
 
-**Requirements:** Windows 10 or 11 (64-bit).
+**Requirements:** Windows 10 or 11 (64-bit) with a graphics driver that supports OpenGL 2+ (any normal PC). Remote Desktop sessions and some virtual machines lack it, so the dashboard and region windows can't open there.
 
 ---
 
