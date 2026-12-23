@@ -9,7 +9,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-3B82F6)
 ![100% Rust](https://img.shields.io/badge/100%25-Rust-B7410E?logo=rust&logoColor=white)
 ![Idle RAM](https://img.shields.io/badge/idle%20RAM-~1.5%20MB-22C55E)
-![Installer](https://img.shields.io/badge/installer-2.3%20MB-3B82F6)
+![Installer](https://img.shields.io/badge/installer-2.4%20MB-3B82F6)
 
 [Features](#features) · [Download](#download) · [Shortcuts](#keyboard-shortcuts) · [Performance](#performance) · [Build from source](#build-from-source)
 
@@ -38,10 +38,21 @@ A toolbar at the top of the region screen lets you mark up the shot before it's 
 
 Six colors, three sizes, and unlimited undo/redo. **Blur** and **Pixelate** hide names, chats, and personal info.
 
-### 🗂️ A dashboard that stays organized
-- Screenshots are grouped **by day** (Today, Yesterday, Friday 27 Nov…) in a clean 3-column grid.
+### 🎞️ A dashboard like a contact sheet
+- Every day is laid out **three shots across**, newest first, each with its number and time.
+- The newest shot is **already ringed in red** when you open the window, so copying it is one press away.
 - Each month gets its own folder. Older months move to **History**, one click away.
-- Full-size preview with arrow-key navigation, plus **Copy**, **Show in folder**, and **Open**.
+- Full-size preview with arrow-key navigation.
+
+### ✅ Pick one or many
+- **Right-click** any shot for a small menu with **Copy** first.
+- Click to pick, `Ctrl`+click to add, `Shift`+click for a range.
+- **Copy**, **Move** or **Delete** everything you picked in one go.
+- Delete shows **Undo** first, then sends the files to the **Recycle Bin**.
+
+### 🖍️ Edit shots you already saved
+- Open any saved shot with the same tools as the region screen, plus **Crop**.
+- **Save a copy** makes a new shot. The original is never changed.
 
 ### ⚙️ Settings
 - **Custom shortcuts:** click **Change** and press any key combo, including `PrtSc`.
@@ -71,6 +82,18 @@ Get the latest installer from the [**Releases**](../../releases) page and run `N
 | Active window | `Ctrl` + `Shift` + `3` |
 
 Change them any time in **Settings**. Every capture is also in the tray menu.
+
+**In the dashboard:**
+
+| Key | Action |
+|---|---|
+| Arrow keys | Move between shots |
+| `Enter` | Open the preview |
+| `Ctrl` + `C` | Copy what's picked |
+| `E` | Edit the picked shot |
+| `Delete` | Delete what's picked (with Undo) |
+| `Ctrl` + `A` / `Esc` | Pick everything / nothing |
+| `Ctrl` + `S` | Save a copy, in the editor |
 
 **On the region screen:**
 
@@ -105,7 +128,7 @@ Measured on Windows 11 with each app's **whole process tree** (the app plus any 
 | NFShot 0.1 (Tauri + WebView2) | 1 | 4.1 MB |
 | ShareX | 1 | 75.8 MB |
 
-`nfshot.exe` is a single 6.1 MB file, and the installer is 2.3 MB.
+`nfshot.exe` is a single 6.4 MB file, and the installer is 2.4 MB.
 
 ---
 
@@ -139,7 +162,7 @@ cargo test                   # unit tests
 .\build-installer.ps1        # nfshot.exe + installer → dist\
 ```
 
-### Tech stack (~3,600 lines of Rust)
+### Tech stack (~6,000 lines of Rust)
 | Part | Crate |
 |---|---|
 | Dashboard and region windows | [`egui`](https://github.com/emilk/egui) / `eframe` (OpenGL) |
@@ -147,14 +170,22 @@ cargo test                   # unit tests
 | Screen capture | `xcap`, plus Win32 window detection |
 | Drawing onto screenshots | `tiny-skia` (shapes), `ab_glyph` (text), `image` (blur, pixelate, PNG/JPEG) |
 | Start with Windows | `auto-launch` |
+| Folder picker | `rfd` |
+
+The interface is set in [Barlow Semi Condensed](https://github.com/jpt/barlow), under the SIL Open Font License (`assets/fonts/OFL.txt`).
 
 ### Project layout
 ```
 src/
 ├── main.rs        one exe, three roles (background / --dashboard / --overlay)
 ├── daemon.rs      background process: tray, shortcuts, captures, starts the windows
-├── dashboard.rs   dashboard window: day grid, History, preview, Settings
-├── overlay.rs     region window: hover detect, magnifier, toolbar
+├── dashboard.rs   dashboard window: contact sheet, History, preview, Settings
+├── dashboard/     interaction test for the dashboard
+├── editor.rs      editing a saved shot
+├── overlay.rs     region window: hover detect, click or drag to capture
+├── canvas.rs      drawing tools shared by the editor and the region window
+├── titlebar.rs    the dashboard's title bar
+├── files.rs       move, copy and delete to the Recycle Bin
 ├── bake.rs        annotations and drawing them into the saved PNG
 ├── capture.rs     screen and window capture, save, clipboard, sound
 ├── detect.rs      finds windows and panels for click-to-capture
@@ -164,7 +195,7 @@ src/
 ├── settings.rs    settings.json
 ├── sound.rs       shutter sound (generated in code, no audio file)
 ├── paths.rs       app folders
-└── ui.rs          fonts, colors, icons
+└── ui.rs          fonts, colors, icons, controls
 installer/nfshot.nsi   Windows installer
 ```
 

@@ -214,3 +214,14 @@ pub fn take_handoff(json: &Path) -> Result<(Handoff, RgbaImage), String> {
     let img = RgbaImage::from_raw(h.width, h.height, raw).ok_or("Frame file has the wrong size")?;
     Ok((h, img))
 }
+
+/// Saves an edited copy as a new shot. Same as a capture, without the shutter sound.
+pub fn finish_edit(img: &RgbaImage) -> Result<PathBuf, String> {
+    let path = storage::save(img)?;
+    let _ = storage::write_thumb(&paths::cache_dir(), &path, img);
+    let quiet = selftest_mode().is_some() || std::env::var_os("NFSHOT_QUIET").is_some();
+    if settings::load().copy_to_clipboard && !quiet {
+        let _ = copy_to_clipboard(img);
+    }
+    Ok(path)
+}

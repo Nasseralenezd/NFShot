@@ -6,6 +6,8 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+# Rust puts source paths in its error messages; keep the builder's user name out of them.
+$env:RUSTFLAGS = "$env:RUSTFLAGS --remap-path-prefix=$PSScriptRoot=nfshot --remap-path-prefix=$env:USERPROFILE=~".Trim()
 cargo build --release
 if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 

@@ -2257,7 +2257,7 @@ dependencies = [
 
 [[package]]
 name = "nfshot"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ab_glyph",
  "arboard",
@@ -2268,6 +2268,7 @@ dependencies = [
  "global-hotkey",
  "image",
  "raw-window-handle",
+ "rfd",
  "serde",
  "serde_json",
  "tiny-skia",
@@ -3308,6 +3309,27 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "rfd"
+version = "0.15.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef2bee61e6cffa4635c72d7d81a84294e28f0930db0ddcb0f66d10244674ebed"
+dependencies = [
+ "block2 0.6.2",
+ "dispatch2",
+ "js-sys",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "windows-sys 0.59.0",
+]
 
 [[package]]
 name = "rustc-hash"
